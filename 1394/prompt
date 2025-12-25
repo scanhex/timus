@@ -1,0 +1,201 @@
+1394. Ships. Version 2
+Time limit: 1.0 second
+Memory limit: 64 MB
+The military intelligence of one country found out that N (N < 100) battle ships of neighboring enemy country are situated in M rows (1 < M < 10). The intelligence knows the lengths l1, l2, …, lN of the battle ships which are whole numbers in the interval [1, 100], and wants to know in which rows the ships are situated. The only thing that is known about the M rows are their lengths — L1, L2, …, LM. Assume that the ships touch their neighbours in the rows and that every row contains at least one ship. Write program that will find one possible ordering of the ships in rows.
+Input
+The first line of the input contains N and M. The next N lines contain the lengths of the ships. The next M lines contain the lengths of the rows.
+Output
+The output should contain M pairs of lines. The first line of each pair should contain the amount of the ships in the current row, the following line should contain the lengths of the ships from the current row. The order of the M row descriptions should be the same as the order in which the rows are given in the input.
+
+#include <algorithm>
+#include <bitset>
+#include <cassert>
+#include <chrono>
+#include <iostream>
+#include <numeric>
+#include <random>
+#include <vector>
+
+using namespace std;
+
+using Clock = chrono::steady_clock;
+
+const int MAXROW = 10001;
+const int N = 100;
+
+struct KnapPick {
+  int sum = 0;
+  bitset<N> ids;
+};
+
+uint32_t seed = 239;
+uint32_t xrand() {
+  seed ^= seed << 13;
+  seed ^= seed >> 17;
+  seed ^= seed << 5;
+  return seed;
+}
+
+long long weight(int len, int type) {
+  switch (type) {
+  case 0:
+    return xrand() % len;
+  case 1:
+    return len + (xrand() % (len * len));
+  case 2:
+    return len * len + (xrand() % (len * len * len));
+  case 3:
+    return len * len * len + (xrand() % (len * len * len * len));
+  case 4:
+    return xrand() % int(sqrt(len));
+  }
+  assert(false);
+}
+
+KnapPick pick_knapsack(const vector<int> &ship_len, bitset<N> avail, int cap,
+                       mt19937 &rng) {
+  const long long NEG = -(1LL << 60);
+
+  static long long dp[MAXROW];
+  static bitset<N> used[MAXROW];
+
+  fill(dp, dp + cap + 1, NEG);
+  dp[0] = 0;
+  used[0].reset();
+
+  vector<int> ids;
+  for (int i = 0; i < ship_len.size(); ++i) {
+    if (avail.test(i))
+      ids.push_back(i);
+  }
+
+  int wtype = xrand() % 5;
+
+  for (int i = 0; i < (int)ids.size(); ++i) {
+    int id = ids[i];
+    int len = ship_len[id];
+    if (len > cap)
+      continue;
+    long long w = weight(len, wtype);
+
+    for (int l = cap - len; l >= 0; --l) {
+      if (dp[l] == NEG)
+        continue;
+      int nl = l + len;
+      long long cand = dp[l] + w;
+
+      if (cand > dp[nl]) {
+        dp[nl] = cand;
+        used[nl] = used[l];
+        used[nl].set(id);
+      }
+    }
+  }
+
+  int best = 0;
+  for (int l = 1; l <= cap; ++l) {
+    if (dp[l] == NEG)
+      continue;
+    if (l > best || (l == best && dp[l] > dp[best]))
+      best = l;
+  }
+
+  return {best, used[best]};
+}
+
+bool solve(const vector<int> &s, const vector<int> &r) {
+  auto start = Clock::now();
+  const int kTimeLimitMs = 1200;
+
+  const int n = (int)s.size();
+  const int m = (int)r.size();
+
+  mt19937 rng((uint64_t)Clock::now().time_since_epoch().count());
+
+  vector<int> base_rows(m);
+  iota(base_rows.begin(), base_rows.end(), 0);
+
+  vector<int> all_ship_ids(n);
+  iota(all_ship_ids.begin(), all_ship_ids.end(), 0);
+
+  auto elapsed_ms = [&]() -> long long {
+    return chrono::duration_cast<chrono::milliseconds>(Clock::now() - start)
+        .count();
+  };
+
+  while (elapsed_ms() < kTimeLimitMs) {
+    vector<int> rows = base_rows;
+    shuffle(rows.begin(), rows.end(), rng);
+
+    vector<char> used(n, false);
+    vector<bitset<N>> res(m);
+
+    bitset<N> rem;
+    for (int i = 0; i < n; ++i) {
+      rem.set(i);
+    }
+
+    for (int rid : rows) {
+      int cap = r[rid];
+      auto pick = pick_knapsack(s, rem, cap, rng);
+
+      res[rid] = pick.ids;
+
+      rem &= ~pick.ids;
+    }
+
+    if (rem.none()) {
+      for (int i = 0; i < m; ++i) {
+        cout << res[i].count() << "\n";
+        for (int j = 0; j < n; ++j) {
+          if (res[i][j]) {
+            cout << s[j] << ' ';
+          }
+        }
+        cout << "\n";
+      }
+      return true;
+    }
+  }
+
+  return false;
+}
+
+int main() {
+  ios::sync_with_stdio(false);
+  cin.tie(0);
+  clock_t max_runtime = 0;
+  int n, m;
+  while (cin >> n >> m) {
+    vector<int> s(n);
+    for (int i = 0; i < n; ++i) {
+      cin >> s[i];
+    }
+    vector<int> r(m);
+    for (int i = 0; i < m; ++i) {
+      cin >> r[i];
+    }
+    auto start = clock();
+    if (!solve(s, r)) {
+      cout << "Time limit exceeded. Test: \n";
+      cout << n << ' ' << m << '\n';
+      for (auto &x : s)
+        cout << x << '\n';
+      for (auto &x : r)
+        cout << x << '\n';
+      return 239;
+    }
+    max_runtime = max(max_runtime, clock() - start);
+  }
+#ifdef ONPC
+  cerr << "Max runtime: " << max_runtime * 1000 / CLOCKS_PER_SEC << " ms\n";
+#endif
+}
+
+-----
+
+so my solution works quite nicely but has shortcomings (too greedy). let's generalize it: 
+main() stays as is. knapsack stays as is. weights for knapsack are now totally different. we now have N * M weights - for each row, what the weight for a ship is. we intialize weights with len + xrand() % (len * len) for each ship. NOW! we run simmulated annealing on these weights, as well as on the order of rows. 
+the mutations are: 1) swap two rows in the row order (the weights stick to the row itself, not to row index in the row permutation) 2) for a given row, change the weight of a ship to one of 5 preset values. 
+
+and we try to optimize the total len of ships left. implement please!
